@@ -39,6 +39,10 @@
     {
       "name": "Coder - Custom Decisions",
       "description": "Versioned custom decisions belonging to the authenticated organization."
+    },
+    {
+      "name": "Coder - Decision Tests",
+      "description": "Try out a decision before or after saving it: schema, validation and a single preview. These endpoints store nothing and write no audit event."
     }
   ],
   "components": {
@@ -5855,6 +5859,11 @@
               "gopUnvalidated": {
                 "type": "boolean",
                 "description": "True when a catalog check failed for an LLM-named GOP"
+              },
+              "dayOrdinal": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Which of several rows of the same GOP on the same day the handle belongs to (1 = first row, in the stored order of the day). Absent when the handle does not mean one specific row."
               }
             }
           },
@@ -6734,6 +6743,13 @@
           "config": {
             "type": "object"
           },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Incremented with every change of the flow"
+          },
           "dateCreated": {
             "type": "string",
             "format": "date-time"
@@ -6759,6 +6775,52 @@
         },
         "required": [
           "friendlyName"
+        ]
+      },
+      "CoderFlowUpdateInput": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CoderFlowInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "expectedVersion": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The `version` the flow had when it was loaded. The flow is only written if it still has this version (409 otherwise)."
+              }
+            }
+          }
+        ]
+      },
+      "CoderFlowTaskAssignment": {
+        "type": "object",
+        "properties": {
+          "flowId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Version of the flow after the assignment"
+          },
+          "flagTaskAdded": {
+            "type": "boolean",
+            "description": "false if the task was already assigned to the flow"
+          },
+          "flagStepActivated": {
+            "type": "boolean",
+            "description": "true if the step `custom_tasks` was inactive and has been switched on"
+          }
+        },
+        "required": [
+          "flowId",
+          "taskId",
+          "flagTaskAdded",
+          "flagStepActivated"
         ]
       },
       "CoderDashboardActionHandleCounts": {
@@ -8283,6 +8345,315 @@
           "data"
         ]
       },
+      "CoderDecisionPatientTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "patient"
+            ]
+          },
+          "patientNumber": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Patient number of a patient file of the authenticated organization."
+          },
+          "referenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Day the decision is evaluated for (YYYY-MM-DD). Must not be in the future."
+          }
+        },
+        "required": [
+          "type",
+          "patientNumber",
+          "referenceDate"
+        ],
+        "description": "One day of a stored patient file. The context of the definition selects what is read from the file."
+      },
+      "CoderDecisionTextTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          },
+          "referenceDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Day the decision is evaluated for (YYYY-MM-DD). Must not be in the future."
+          },
+          "primaryText": {
+            "type": "string",
+            "description": "Text the decision is made on. An empty text ends the preview with status no_primary_context."
+          },
+          "secondaryText": {
+            "type": "string",
+            "default": "",
+            "description": "Optional background text."
+          }
+        },
+        "required": [
+          "type",
+          "referenceDate",
+          "primaryText"
+        ],
+        "description": "Text from the request instead of a patient file. The context selectors of the definition are not used."
+      },
+      "CoderDecisionPreviewTarget": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CoderDecisionPatientTarget"
+          },
+          {
+            "$ref": "#/components/schemas/CoderDecisionTextTarget"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "patient": "#/components/schemas/CoderDecisionPatientTarget",
+            "text": "#/components/schemas/CoderDecisionTextTarget"
+          }
+        }
+      },
+      "CoderDecisionValidateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/CoderDecisionCustomCreateInput"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/CoderDecisionOverrides"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "description": "An unsaved definition in the shape of a custom decision, optionally with overrides. Organization and modelProfile are assigned server-side and cannot be supplied."
+      },
+      "CoderDecisionPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/CoderDecisionCustomCreateInput"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/CoderDecisionOverrides"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CoderDecisionPreviewTarget"
+          }
+        },
+        "required": [
+          "definition",
+          "target"
+        ]
+      },
+      "CoderDecisionCustomPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "overrides": {
+            "$ref": "#/components/schemas/CoderDecisionOverrides"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CoderDecisionPreviewTarget"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      },
+      "CoderDecisionSchemaResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "type": "integer",
+                "enum": [
+                  1
+                ]
+              },
+              "definitionSchema": {
+                "type": "object",
+                "description": "JSON schema of a definition."
+              },
+              "overridesSchema": {
+                "type": "object",
+                "description": "JSON schema of overrides."
+              },
+              "validationRequestSchema": {
+                "type": "object",
+                "description": "JSON schema of the validate request."
+              },
+              "previewRequestSchema": {
+                "type": "object",
+                "description": "JSON schema of the preview request."
+              },
+              "previewResponseSchema": {
+                "type": "object",
+                "description": "JSON schema of the preview answer."
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "maxRequestBytes": {
+                    "type": "integer"
+                  },
+                  "maxResponseBytes": {
+                    "type": "integer"
+                  },
+                  "maxConcurrentPreviewsPerWorker": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "schemaVersion",
+              "definitionSchema",
+              "overridesSchema",
+              "validationRequestSchema",
+              "previewRequestSchema",
+              "previewResponseSchema",
+              "limits"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "data"
+        ]
+      },
+      "CoderDecisionValidateResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "valid": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "predicate",
+                  "choice"
+                ]
+              },
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "patient"
+                ]
+              }
+            },
+            "required": [
+              "valid",
+              "type",
+              "scope"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "data"
+        ]
+      },
+      "CoderDecisionPreviewResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "refused",
+                  "no_primary_context"
+                ],
+                "description": "completed: the model answered. refused: the model declined to answer. no_primary_context: nothing to decide on for this day, the model was not called."
+              },
+              "persisted": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "description": "Always false: a preview stores nothing."
+              },
+              "context": {
+                "type": "object",
+                "description": "Only with flagReturnContext=true: the primary and secondary text the model saw, with the list of record entries they were built from. Absent otherwise."
+              },
+              "instructions": {
+                "type": "string",
+                "nullable": true,
+                "description": "The instructions sent to the model. null when the model was not called."
+              },
+              "assessment": {
+                "type": "object",
+                "nullable": true,
+                "description": "The answer of the model: the probability of a predicate, or the probability of every option of a choice."
+              },
+              "result": {
+                "type": "object",
+                "nullable": true,
+                "description": "The policy result: the final value (true, false or null for a predicate; the selected option or null for a choice) and the thresholds that were checked."
+              },
+              "usage": {
+                "type": "object",
+                "nullable": true,
+                "description": "Token usage of the model call."
+              }
+            },
+            "required": [
+              "status",
+              "persisted"
+            ],
+            "description": "The exact shape is previewResponseSchema of GET /decisions/schema. The model name and the raw model answer are not part of it."
+          }
+        },
+        "required": [
+          "key",
+          "data"
+        ]
+      },
       "BackendHealthResponse": {
         "type": "object",
         "additionalProperties": false,
@@ -8463,6 +8834,190 @@
             }
           }
         }
+      },
+      "CoderWikiLookupPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "calls"
+        ],
+        "properties": {
+          "calls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The lookups in the order an agent would make them.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool",
+                "argument"
+              ],
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "enum": [
+                    "search_wiki",
+                    "read_wiki_page"
+                  ]
+                },
+                "argument": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500,
+                  "description": "The search text (search_wiki) or the path of a page relative to the wiki (read_wiki_page)."
+                }
+              }
+            }
+          },
+          "maxLookups": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 6,
+            "description": "Lookup budget for the whole request."
+          },
+          "maxHits": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 8,
+            "description": "Notes per search."
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "default": 12000,
+            "description": "Characters per page."
+          }
+        }
+      },
+      "CoderWikiLookupPreviewResponse": {
+        "type": "object",
+        "required": [
+          "key",
+          "data"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "success"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "wikiDir",
+              "lookups",
+              "steps"
+            ],
+            "properties": {
+              "wikiDir": {
+                "type": "string",
+                "description": "Folder of the wiki inside the Python app."
+              },
+              "lookups": {
+                "type": "integer",
+                "description": "Lookups that used the budget."
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "tool",
+                    "argument",
+                    "durationMs",
+                    "lookup"
+                  ],
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "argument": {
+                      "type": "string"
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    },
+                    "lookup": {
+                      "type": "object",
+                      "description": "Exactly what the tool returns to the model.",
+                      "required": [
+                        "status"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "no_hits",
+                            "not_found",
+                            "budget_exhausted"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hits": {
+                          "type": "array",
+                          "description": "Result of search_wiki, best note first. Holds no page text.",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "path",
+                              "title",
+                              "rank"
+                            ],
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "summary": {
+                                "type": "string"
+                              },
+                              "rank": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "page": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "Result of read_wiki_page.",
+                          "required": [
+                            "file",
+                            "text",
+                            "truncated"
+                          ],
+                          "properties": {
+                            "file": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "truncated": {
+                              "type": "boolean"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {
@@ -8474,6 +9029,16 @@
           "type": "string"
         },
         "description": "Organization ID. Must match the organization of the access token."
+      },
+      "CoderDecisionReturnContext": {
+        "in": "query",
+        "name": "flagReturnContext",
+        "required": false,
+        "schema": {
+          "type": "boolean",
+          "default": false
+        },
+        "description": "true returns data.context, the primary and secondary text the model saw, with the list of record entries. Without it the answer has no data.context, so no record text leaves the API."
       },
       "CoderDecisionDefinitionId": {
         "in": "path",
@@ -8615,6 +9180,56 @@
       },
       "CoderDecisionServerError": {
         "description": "Unexpected server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "CoderDecisionTestNotFound": {
+        "description": "The custom definition (CODER_DECISION_NOT_FOUND) or the patient of the target (CODER_DECISION_PATIENT_NOT_FOUND) was not found for this organization.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "CoderDecisionTestRequestTooLarge": {
+        "description": "The request exceeds 1 MB (CODER_DECISION_REQUEST_TOO_LARGE).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "CoderDecisionTestUnprocessable": {
+        "description": "The decision contract rejected the request. CODER_DECISION_VALIDATION_FAILED carries details with path, code and message per field; CODER_DECISION_TARGET_INVALID is a reference date in the future; CODER_DECISION_CONTEXT_INVALID means the context could not be built from the patient file.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "CoderDecisionTestBusy": {
+        "description": "All preview slots are in use (CODER_DECISION_BUSY). Retry shortly.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "CoderDecisionTestUpstreamError": {
+        "description": "The decision service or its model failed: 502 CODER_DECISION_INVALID_RESPONSE or CODER_DECISION_MODEL_RESPONSE_INVALID, 503 CODER_DECISION_SERVICE_UNAVAILABLE or CODER_DECISION_MODEL_UNAVAILABLE, 504 CODER_DECISION_TIMEOUT.",
         "content": {
           "application/json": {
             "schema": {
@@ -9188,6 +9803,64 @@
           },
           "503": {
             "description": "Required storage or validation service unavailable"
+          }
+        }
+      }
+    },
+    "/admin/coder/wiki/lookup/preview": {
+      "post": {
+        "operationId": "handlePreviewWikiLookup",
+        "summary": "Test the Coder wiki tools (search and read) without an agent",
+        "tags": [
+          "Coder - Wiki Administration"
+        ],
+        "description": "Requires an admin access token (sty=admin) and the global admin user scope. Runs the lookups of the body in order through the wiki tools of the Python Coder app, with one lookup budget. No model is called and nothing is stored.",
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoderWikiLookupPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer of each lookup and its duration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoderWikiLookupPreviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid admin token or missing global admin scope"
+          },
+          "403": {
+            "description": "Missing admin token"
+          },
+          "422": {
+            "description": "CODER_WIKI_VALIDATION_FAILED: invalid request, or no wiki is set up in the Python app (the message names the reason)"
+          },
+          "500": {
+            "description": "CODER_WIKI_INTERNAL_ERROR or CODER_WIKI_CONFIGURATION_ERROR"
+          },
+          "502": {
+            "description": "CODER_WIKI_INVALID_RESPONSE or CODER_WIKI_RESPONSE_TOO_LARGE"
+          },
+          "503": {
+            "description": "CODER_WIKI_SERVICE_UNAVAILABLE: the Python app could not be reached"
+          },
+          "504": {
+            "description": "CODER_WIKI_TIMEOUT"
           }
         }
       }
@@ -14352,6 +15025,284 @@
         }
       }
     },
+    "/optimizer/{orgId}/coder/decisions/schema": {
+      "get": {
+        "operationId": "handleGetDecisionSchema",
+        "summary": "Get the decision test schemas",
+        "description": "Returns the JSON schemas the decision service generates for a definition, overrides, the validation and preview requests and the preview response, together with its request and response limits. Requires orgowner, admin or optimizer-coder-settings-write.",
+        "tags": [
+          "Coder - Decision Tests"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CoderDecisionOrgId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoderDecisionSchemaResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/CoderDecisionUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/CoderDecisionForbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoderDecisionServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "504": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          }
+        }
+      }
+    },
+    "/optimizer/{orgId}/coder/decisions/validate": {
+      "post": {
+        "operationId": "handleValidateDecision",
+        "summary": "Validate an unsaved decision",
+        "description": "Checks an unsaved definition, optionally with overrides, against the contract of the decision service. No patient file is read and no model is called. Requires orgowner, admin or optimizer-coder-settings-write.",
+        "tags": [
+          "Coder - Decision Tests"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CoderDecisionOrgId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoderDecisionValidateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The definition is valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoderDecisionValidateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CoderDecisionBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CoderDecisionUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/CoderDecisionForbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/CoderDecisionTestRequestTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/CoderDecisionTestUnprocessable"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoderDecisionServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "504": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          }
+        }
+      }
+    },
+    "/optimizer/{orgId}/coder/decisions/preview": {
+      "post": {
+        "operationId": "handlePreviewDecision",
+        "summary": "Preview an unsaved decision",
+        "description": "Evaluates an unsaved definition once, either on one day of a patient file of this organization or on a text from the request. The answer shows the assessment of the model and the policy result, and with flagReturnContext=true also the context the model saw. Nothing is stored: no decision fact, no patient claim, no event. Requires orgowner, admin or optimizer-coder-settings-write together with a Coder read scope.",
+        "tags": [
+          "Coder - Decision Tests"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CoderDecisionOrgId"
+          },
+          {
+            "$ref": "#/components/parameters/CoderDecisionReturnContext"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoderDecisionPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview ran. data.status tells whether the model answered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoderDecisionPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CoderDecisionBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CoderDecisionUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/CoderDecisionForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CoderDecisionTestNotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/CoderDecisionTestRequestTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/CoderDecisionTestUnprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/CoderDecisionTestBusy"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoderDecisionServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "504": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          }
+        }
+      }
+    },
+    "/optimizer/{orgId}/coder/decisions/custom/{definitionId}/preview": {
+      "post": {
+        "operationId": "handlePreviewCustomDecision",
+        "summary": "Preview a stored custom decision",
+        "description": "Evaluates the stored custom definition version once on the target of the request. Overrides are taken from the request only; the overrides of the organization activation are not applied. Nothing is stored. Requires orgowner, admin or optimizer-coder-settings-write together with a Coder read scope.",
+        "tags": [
+          "Coder - Decision Tests"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CoderDecisionOrgId"
+          },
+          {
+            "$ref": "#/components/parameters/CoderDecisionDefinitionId"
+          },
+          {
+            "$ref": "#/components/parameters/CoderDecisionReturnContext"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoderDecisionCustomPreviewInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview ran. data.status tells whether the model answered.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoderDecisionPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/CoderDecisionBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/CoderDecisionUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/CoderDecisionForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CoderDecisionTestNotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/CoderDecisionTestRequestTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/CoderDecisionTestUnprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/CoderDecisionTestBusy"
+          },
+          "500": {
+            "$ref": "#/components/responses/CoderDecisionServerError"
+          },
+          "502": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "503": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          },
+          "504": {
+            "$ref": "#/components/responses/CoderDecisionTestUpstreamError"
+          }
+        }
+      }
+    },
     "/optimizer/{orgId}/coder/patient/{patientNumber}/analysisObjects/{analysisObjectId}/evaluations/{evaluationId}/candidates": {
       "get": {
         "summary": "Get Candidate Evaluations for a Run",
@@ -14784,7 +15735,7 @@
       },
       "put": {
         "summary": "Update Flow",
-        "description": "Updates an existing flow configuration.\nRequires settings write permission.\n",
+        "description": "Updates an existing flow configuration and returns the stored flow.\nSend `expectedVersion` (the `version` the flow had when it was loaded) to\nprotect changes made elsewhere in the meantime: the flow is then only\nwritten if it still has that version, otherwise the call answers 409\nwith key `CODER_FLOW_VERSION_CONFLICT`. Without `expectedVersion` the\nwrite is unconditional.\nRequires settings write permission.\n",
         "tags": [
           "Coder - Flows"
         ],
@@ -14818,7 +15769,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CoderFlowInput"
+                "$ref": "#/components/schemas/CoderFlowUpdateInput"
               }
             }
           }
@@ -14851,6 +15802,9 @@
           },
           "404": {
             "description": "Flow not found"
+          },
+          "409": {
+            "description": "The flow no longer has `expectedVersion` (key `CODER_FLOW_VERSION_CONFLICT`); nothing was written"
           }
         }
       },
@@ -14898,24 +15852,98 @@
                       "example": "success"
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "deleted": {
-                          "type": "boolean",
-                          "example": true
-                        }
-                      }
+                      "type": "boolean",
+                      "example": true
                     }
                   }
                 }
               }
             }
           },
+          "400": {
+            "description": "Invalid flowId"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "404": {
-            "description": "Flow not found"
+            "description": "Flow not found (unknown ID or flow of another organization)"
+          }
+        }
+      }
+    },
+    "/optimizer/{orgId}/coder/flows/{flowId}/tasks/{taskId}": {
+      "put": {
+        "summary": "Assign Task To Flow",
+        "description": "Assigns a task to a billing or daily-list flow: the task is referenced in\nthe pipeline step `custom_tasks` (`params.taskRefs`) and that step is\nswitched on. Only this step is changed; a flow that is saved at the same\ntime is not overwritten.\nIdempotent: assigning a task that is already assigned changes nothing.\nRequires settings write permission.\n",
+        "tags": [
+          "Coder - Flows"
+        ],
+        "security": [
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Organization ID"
+          },
+          {
+            "in": "path",
+            "name": "flowId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Flow ID"
+          },
+          {
+            "in": "path",
+            "name": "taskId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Task ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task is assigned to the flow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CoderFlowTaskAssignment"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid flowId or taskId"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Flow or task not found"
+          },
+          "409": {
+            "description": "Flow of type `custom` (no step for tasks), or the flow kept changing during the request"
           }
         }
       }
@@ -19928,18 +20956,22 @@
                       "example": "success"
                     },
                     "data": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "example": true
                     }
                   }
                 }
               }
             }
           },
+          "400": {
+            "description": "Invalid taskId"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "404": {
-            "description": "Task not found"
+            "description": "Task not found (unknown ID or task of another organization)"
           }
         }
       }

@@ -9867,8 +9867,7 @@
     },
     "/auth/scopes": {
       "get": {
-        "summary": "Obtain Access Token for a service user via its API Key",
-        "description": "Use an API Key to obtain a JWT token for authentication to protected organization resources",
+        "summary": "List available scopes for the requested type",
         "tags": [
           "Authentication"
         ],
@@ -9893,42 +9892,63 @@
                 "org"
               ]
             },
-            "description": "Description of the type of organization for which scopes are requested"
+            "description": "Provide exactly one scope type."
           }
         ],
         "responses": {
           "200": {
-            "description": "Successfully authenticated, returns JWT token.",
+            "description": "Available scopes for the requested type.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "scope": {
+                    "KEY": {
                       "type": "string",
-                      "description": "The scope as the string representation of the requested permission level"
+                      "enum": [
+                        "SUCCESS"
+                      ]
                     },
-                    "title": {
-                      "type": "string",
-                      "description": "The title of the token"
-                    },
-                    "description": {
-                      "type": "string",
-                      "description": "The full-text representation of the access permission"
-                    },
-                    "uiCategory": {
-                      "type": "string",
-                      "description": "The category which for the scope"
-                    },
-                    "flagAssignableForBpOrg": {
-                      "type": "boolean",
-                      "description": "Flag identifying when scopes are requested that a BP can be assigned for by a organization (impersonation)"
-                    },
-                    "flagCanBeAssignedToApiKey": {
-                      "type": "boolean",
-                      "description": "Flag identifying when scopes are requested that a BP can be assigned for by a organization (impersonation)7"
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "scope": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "uiCategory": {
+                            "type": "string"
+                          },
+                          "flagAssignableForBpOrg": {
+                            "type": "boolean"
+                          },
+                          "flagCanBeAssignedToApiKey": {
+                            "type": "boolean"
+                          },
+                          "flagCanOnlyBeAssignedToApiKey": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing, repeated or invalid type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
